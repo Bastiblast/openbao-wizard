@@ -25,14 +25,15 @@ The wizard walks you through every step interactively and generates all configur
 ## Architecture
 
 ```
-Client ──▶ Nginx (443/TLS) ──▶ OpenBao (8200/HTTP) ──▶ Raft Storage
-                │
-         Let's Encrypt
+Client ──▶ Nginx (443/TLS) ──┬──▶ /ui/  ──▶ OpenBao Web UI  ─┐
+                │             └──▶ /     ──▶ OpenBao API    ──┴──▶ Raft Storage
+         Let's Encrypt                       (port 8200)
           (auto-renew)
 ```
 
 - **Storage**: Raft integrated (single-node, no external dependency)
 - **TLS**: Terminated at Nginx with Let's Encrypt (auto-renewal via Certbot)
+- **UI**: OpenBao web interface served at `/ui/` alongside the API
 - **Auth**: AppRole method with scoped read-only policy
 - **Audit**: File-based audit log (declarative in HCL config)
 - **Security**: Rate limiting, HSTS, X-Frame-Options, X-Content-Type-Options
@@ -86,6 +87,19 @@ After installation, the target directory contains:
 ```
 
 ## Post-Installation
+
+### Accessing the Web UI
+
+Once installation is complete, open your browser and navigate to:
+
+```
+https://<your-domain>/ui/
+```
+
+You will be prompted for the root token (or another token with sufficient permissions). The web UI allows you to:
+- Browse and manage secrets in the KV engine
+- Configure authentication methods
+- View audit logs and policies
 
 ### Save Your Secrets
 

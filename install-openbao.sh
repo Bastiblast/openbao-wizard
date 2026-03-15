@@ -183,7 +183,7 @@ title "ÉTAPE 3 · Génération des fichiers de config"
 # ── openbao.hcl ──────────────────────────────────────────────────────────────
 step "Génération de openbao.hcl..."
 cat > "${INSTALL_DIR}/config/openbao.hcl" <<HCL
-ui = false   # headless, accès API uniquement
+ui = true    # Interface Web activée — accessible via https://${DOMAIN}/ui/
 
 listener "tcp" {
   address     = "0.0.0.0:8200"
@@ -312,6 +312,23 @@ server {
 
     client_max_body_size 1m;
 
+    # Interface Web OpenBao — https://${DOMAIN}/ui/
+    # Supporte les WebSockets nécessaires au live-reload de l'interface
+    location /ui/ {
+        proxy_pass         http://127.0.0.1:8200/ui/;
+        proxy_http_version 1.1;
+        proxy_set_header   Upgrade           \$http_upgrade;
+        proxy_set_header   Connection        "upgrade";
+        proxy_set_header   Host              \$host;
+        proxy_set_header   X-Real-IP         \$remote_addr;
+        proxy_set_header   X-Forwarded-For   \$proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto \$scheme;
+        proxy_connect_timeout 10s;
+        proxy_read_timeout    300s;
+        proxy_send_timeout    300s;
+    }
+
+    # API OpenBao — https://${DOMAIN}/v1/
     location / {
         proxy_pass         http://127.0.0.1:8200;
         proxy_set_header   Host              \$host;
@@ -722,7 +739,8 @@ title "✓ Installation terminée"
 
 echo -e "${GREEN}${BOLD}  OpenBao est opérationnel !${NC}"
 echo ""
-info "  URL          : https://${DOMAIN}"
+info "  URL API      : https://${DOMAIN}/v1/"
+info "  Web UI       : https://${DOMAIN}/ui/"
 info "  Health check : https://${DOMAIN}/v1/sys/health"
 info "  Secrets      : secret/${APP_NAME}/*"
 info "  Auth         : AppRole (role: ${APP_NAME})"
