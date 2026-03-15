@@ -132,6 +132,71 @@ docker exec -e BAO_TOKEN="$TOKEN" openbao \
 - HSTS, X-Frame-Options (DENY), and X-Content-Type-Options (nosniff) headers are set
 - AppRole tokens have a 1h TTL (4h max) — secret IDs expire after 24h
 
+## 🛡️ Protection fail2ban
+
+Le wizard peut configurer automatiquement fail2ban pour protéger OpenBao contre les attaques brute-force.
+
+### Ce que ça fait
+
+- Surveille les logs nginx pour détecter les tentatives de login échouées (400/401/403)
+- Bannit les IPs après 5 échecs en 10 minutes
+- Durée du ban : 1 heure
+- Protège les endpoints `/v1/auth/`, `/v1/sys/auth`, et tout endpoint `/login`
+
+### Fichiers installés
+
+| Fichier source | Destination |
+|----------------|-------------|
+| `fail2ban/openbao.conf` | `/etc/fail2ban/filter.d/openbao.conf` |
+| `fail2ban/openbao-jail.conf` | `/etc/fail2ban/jail.d/openbao.conf` |
+
+### Commandes utiles
+
+```bash
+# Voir le statut du jail
+sudo fail2ban-client status openbao
+
+# Voir les IPs bannies
+sudo fail2ban-client status openbao | grep "Banned IP"
+
+# Débannir une IP
+sudo fail2ban-client set openbao unbanip 203.0.113.42
+
+# Tester le filtre contre les logs nginx
+sudo fail2ban-regex /var/log/nginx/access.log /etc/fail2ban/filter.d/openbao.conf
+
+# Voir les logs fail2ban
+sudo tail -f /var/log/fail2ban.log
+```
+
+### Personnalisation
+
+Modifie `/etc/fail2ban/jail.d/openbao.conf` :
+
+```ini
+[openbao]
+maxretry = 3      # Nombre d'échecs avant ban (défaut: 5)
+findtime = 300    # Fenêtre de temps en secondes (défaut: 600)
+bantime  = 86400  # Durée du ban en secondes (défaut: 3600 = 1h)
+```
+
+Puis recharge : `sudo systemctl reload fail2ban`
+
+### Installation manuelle (si fail2ban n'était pas installé pendant le wizard)
+
+```bash
+# Installer fail2ban
+sudo apt install fail2ban
+sudo systemctl enable --now fail2ban
+
+# Copier les fichiers de configuration
+sudo cp /srv/openbao/fail2ban/openbao.conf /etc/fail2ban/filter.d/
+sudo cp /srv/openbao/fail2ban/openbao-jail.conf /etc/fail2ban/jail.d/openbao.conf
+
+# Recharger fail2ban
+sudo systemctl reload fail2ban
+```
+
 ## License
 
 [MIT](LICENSE)

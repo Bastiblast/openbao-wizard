@@ -716,6 +716,107 @@ info "  chmod +x unseal-remote.sh"
 info "  ./unseal-remote.sh user@${DOMAIN} ~/path/to/openbao-init-secrets.json"
 
 # ============================================================================
+# ÉTAPE 13 — Configuration fail2ban (optionnel)
+# ============================================================================
+title "ÉTAPE 13 · Protection fail2ban (optionnel)"
+
+info "fail2ban peut protéger OpenBao contre les attaques brute-force"
+info "en bannissant les IPs qui échouent trop de tentatives de login."
+echo ""
+
+if confirm "Configurer la protection fail2ban ?"; then
+
+    if ! command -v fail2ban-client &>/dev/null; then
+        warn "fail2ban n'est pas installé."
+        info "Pour l'installer :"
+        info "  apt install fail2ban"
+        info "  systemctl enable --now fail2ban"
+        info ""
+        info "Relance le script ou copie manuellement les fichiers :"
+        info "  ${INSTALL_DIR}/fail2ban/openbao.conf → /etc/fail2ban/filter.d/"
+        info "  ${INSTALL_DIR}/fail2ban/openbao-jail.conf → /etc/fail2ban/jail.d/openbao.conf"
+    else
+        step "Installation du filtre et du jail fail2ban..."
+
+        # Créer le répertoire fail2ban dans l'installation si nécessaire
+        mkdir -p "${INSTALL_DIR}/fail2ban"
+
+        # Générer le filtre
+        cat > "${INSTALL_DIR}/fail2ban/openbao.conf" <<'FILTER'
+# Filtre fail2ban pour OpenBao
+# Détecte les tentatives de login échouées via nginx access logs
+
+[Definition]
+
+failregex = ^<HOST> -.*"(POST|PUT) /v1/auth/.*" (400|401|403)\s
+            ^<HOST> -.*"(POST|PUT) /v1/sys/auth.*" (400|401|403)\s
+            ^<HOST> -.*"(POST|PUT) .*/login.*" (400|401|403)\s
+
+ignoreregex =
+FILTER
+
+        # Générer le jail
+        cat > "${INSTALL_DIR}/fail2ban/openbao-jail.conf" <<'JAIL'
+# Jail fail2ban pour OpenBao
+
+[openbao]
+enabled  = true
+port     = http,https
+filter   = openbao
+logpath  = /var/log/nginx/*access.log
+maxretry = 5
+findtime = 600
+bantime  = 3600
+action   = iptables-multiport[name=openbao, port="http,https", protocol=tcp]
+JAIL
+
+        # Copier vers fail2ban
+        cp "${INSTALL_DIR}/fail2ban/openbao.conf" /etc/fail2ban/filter.d/openbao.conf
+        cp "${INSTALL_DIR}/fail2ban/openbao-jail.conf" /etc/fail2ban/jail.d/openbao.conf
+        ok "Fichiers copiés dans /etc/fail2ban/"
+
+        # Recharger fail2ban
+        step "Rechargement de fail2ban..."
+        if systemctl reload fail2ban; then
+            ok "fail2ban rechargé"
+        else
+            warn "Échec du rechargement, tentative de restart..."
+            systemctl restart fail2ban
+        fi
+
+        # Attendre que fail2ban initialise le jail
+        sleep 2
+        step "Vérification du jail openbao..."
+        if fail2ban-client status openbao &>/dev/null; then
+            ok "Jail openbao actif"
+            JAIL_STATUS=$(fail2ban-client status openbao 2>/dev/null | grep "Currently banned" || echo "")
+            info "$JAIL_STATUS"
+        else
+            warn "Le jail n'est pas encore actif. Vérifie avec :"
+            info "  sudo fail2ban-client status openbao"
+        fi
+
+        # Test du filtre (si des logs existent)
+        if [ -f /var/log/nginx/access.log ]; then
+            step "Test du filtre contre les logs nginx..."
+            MATCHES=$(fail2ban-regex /var/log/nginx/access.log /etc/fail2ban/filter.d/openbao.conf 2>&1 | grep -E "^Lines:" || echo "Aucun log à tester")
+            info "$MATCHES"
+        fi
+
+        echo ""
+        ok "Protection fail2ban configurée !"
+        info ""
+        info "Commandes utiles :"
+        info "  sudo fail2ban-client status openbao              # Voir le statut"
+        info "  sudo fail2ban-client set openbao unbanip <IP>    # Débannir une IP"
+        info "  sudo fail2ban-regex /var/log/nginx/access.log /etc/fail2ban/filter.d/openbao.conf  # Tester le filtre"
+    fi
+else
+    info "Protection fail2ban ignorée."
+    info "Tu peux la configurer plus tard en copiant les fichiers depuis ${INSTALL_DIR}/fail2ban/"
+fi
+
+# ============================================================================
 # RÉCAP FINAL
 # ============================================================================
 title "✓ Installation terminée"
